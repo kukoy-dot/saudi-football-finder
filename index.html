@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saudi Football Club Finder</title>
+<style>
+:root{--green:#087b50;--dark:#10251d;--muted:#64746c;--bg:#f3f7f4;--line:#dce7e0}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--dark)}
+header{background:linear-gradient(120deg,#073d2a,#087b50);color:white;padding:28px 18px}
+.wrap{max-width:1050px;margin:auto;padding:0 16px}h1{margin:0 0 8px;font-size:clamp(26px,5vw,38px)}header p{margin:0;color:#d7eee3}
+main{padding:22px 0 40px}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 4px 18px #173b2810}
+.searchrow{display:flex;gap:9px;flex-wrap:wrap}input,select,button{font:inherit;border-radius:10px;padding:13px;border:1px solid #cbd9d0}
+input{flex:1;min-width:210px}select{background:white}button{background:var(--green);color:white;border:0;font-weight:bold;cursor:pointer}button.secondary{background:#e8f2ec;color:#14553a}button:disabled{opacity:.6;cursor:wait}
+.hint,.small{color:var(--muted);font-size:13px;line-height:1.5}.hint{margin:10px 0 0}.status{margin:15px 0;color:var(--muted);font-size:14px}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:14px}
+.club{border:1px solid var(--line);border-radius:13px;padding:15px;background:#fff}.club h3{font-size:17px;margin:0 0 7px}.tag{display:inline-block;background:#e7f4ed;color:#12613e;border-radius:20px;padding:4px 9px;font-size:11px;margin-bottom:9px}
+.club p{margin:5px 0;font-size:13px;color:#52645a}.club a{color:#087b50;font-weight:bold;text-decoration:none;font-size:13px}
+.empty{padding:25px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+footer{padding:20px 0;color:var(--muted);font-size:12px}
+@media(max-width:560px){.searchrow>*{width:100%}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>⚽ Saudi Football Club Finder</h1><p>Find football clubs, academies and football facilities near any area in Saudi Arabia.</p></div></header>
+<main class="wrap">
+<section class="panel">
+  <h2 style="margin:0 0 13px">Search an area</h2>
+  <div class="searchrow">
+    <input id="area" list="areas" placeholder="e.g. Al Olaya, Riyadh or Jeddah" autocomplete="off">
+    <datalist id="areas"><option>Riyadh</option><option>Jeddah</option><option>Dammam</option><option>Al Khobar</option><option>Mecca</option><option>Medina</option><option>Abha</option><option>Taif</option><option>Tabuk</option><option>Al Ahsa</option></datalist>
+    <select id="radius" aria-label="Search radius"><option value="3000">Within 3 km</option><option value="5000" selected>Within 5 km</option><option value="10000">Within 10 km</option><option value="20000">Within 20 km</option></select>
+    <button id="search">Find nearby</button>
+    <button id="nearMe" class="secondary">Use my location</button>
+  </div>
+  <p class="hint">Search by district, city or landmark. You can also use your device location. Location access requires your permission.</p>
+</section>
+<div id="status" class="status" aria-live="polite">Enter an area in Saudi Arabia to begin.</div>
+<div id="results" class="results"></div>
+<footer>Place data is retrieved live from OpenStreetMap contributors. Results may be incomplete; verify club details before visiting. This is an independent directory, not an official Saudi football association service.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const statusEl=$('status'), resultsEl=$('results'), searchBtn=$('search');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function say(t){statusEl.textContent=t}
+function mapsLink(lat,lon){return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat+','+lon)}`}
+function render(items,center){
+  if(!items.length){resultsEl.innerHTML='<div class="empty">No mapped football clubs or facilities were found in this radius. Try a larger radius or another nearby area.</div>';return}
+  const R=6371000, rad=x=>x*Math.PI/180;
+  items.forEach(x=>{const a=rad(center.lat),b=rad(center.lon),c=rad(x.lat),d=rad(x.lon);const h=Math.sin((c-a)/2)**2+Math.cos(a)*Math.cos(c)*Math.sin((d-b)/2)**2;x.distance=2*R*Math.asin(Math.sqrt(h))});
+  items.sort((a,b)=>a.distance-b.distance);
+  resultsEl.innerHTML=items.map(x=>{
+    const tags=x.tags||{},name=tags.name||tags['name:en']||tags['name:ar']||'Football facility (name not listed)';
+    const kind=tags.leisure==='pitch'?'Football pitch':(tags.amenity==='sports_centre'?'Sports centre':(tags.sport==='soccer'?'Football facility':'Club / academy / facility'));
+    const address=[tags['addr:suburb'],tags['addr:city']||tags['addr:town']].filter(Boolean).join(', ');
+    return `<article class="club"><span class="tag">${esc(kind)}</span><h3>${esc(name)}</h3><p>${esc(address||'Address not listed')}</p><p>${(x.distance/1000).toFixed(1)} km from searched area</p><p><a target="_blank" rel="noopener" href="${mapsLink(x.lat,x.lon)}">Open in Google Maps ↗</a></p></article>`;
+  }).join('');
+}
+async function searchArea(){
+  const q=$('area').value.trim(); if(!q){say('Please enter an area or city in Saudi Arabia.');return}
+  await runSearch(async()=>{
+    say('Finding the area…');
+    const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&country=Saudi%20Arabia&q='+encodeURIComponent(q+', Saudi Arabia');
+    const geo=await fetch(url,{headers:{'Accept':'application/json'}});if(!geo.ok)throw Error('The map search service is unavailable. Please try again later.');
+    const places=await geo.json();if(!places.length)throw Error('Area not found. Try a district or a better-known nearby landmark.');
+    await fetchNearby({lat:+places[0].lat,lon:+places[0].lon},+$('radius').value,q);
+  });
+}
+async function fetchNearby(center,radius,label){
+  say(`Searching within ${(radius/1000)} km of ${label||'your location'}…`);
+  const query=`[out:json][timeout:25];(nwr(around:${radius},${center.lat},${center.lon})[sport~"soccer|football"];nwr(around:${radius},${center.lat},${center.lon})[leisure~"pitch|sports_centre"][name];nwr(around:${radius},${center.lat},${center.lon})[club~"sport|football"];);out center tags;`;
+  const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:query});
+  if(!response.ok)throw Error('The places database is busy. Please wait a moment and try again.');
+  const data=await response.json();
+  const seen=new Set(),items=[];
+  for(const el of data.elements||[]){const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null||lon==null)continue;const key=el.type+el.id;if(seen.has(key))continue;seen.add(key);items.push({...el,lat,lon})}
+  render(items,center);say(`${items.length} mapped football-related places found. Sorted by distance. Data coverage depends on OpenStreetMap.`);
+}
+async function runSearch(fn){searchBtn.disabled=true;try{await fn()}catch(e){say(e.message||'Something went wrong. Please try again.');resultsEl.innerHTML=''}finally{searchBtn.disabled=false}}
+$('search').addEventListener('click',searchArea);
+$('area').addEventListener('keydown',e=>{if(e.key==='Enter')searchArea()});
+$('nearMe').addEventListener('click',()=>{
+ if(!navigator.geolocation){say('Your browser does not support location access.');return}
+ $('nearMe').disabled=true;say('Requesting your location…');
+ navigator.geolocation.getCurrentPosition(pos=>{ $('nearMe').disabled=false;runSearch(()=>fetchNearby({lat:pos.coords.latitude,lon:pos.coords.longitude},+$('radius').value,'your location'))},err=>{$('nearMe').disabled=false;say('Location permission was not granted or location is unavailable. You can type an area instead.')},{enableHighAccuracy:true,timeout:12000});
+});
+</script>
+</body></html>
